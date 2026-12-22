@@ -1,17 +1,18 @@
 mod multiplexer;
 mod protocal;
+mod tunnels;
 
 use std::time::Duration;
 
 use argh::FromArgs;
 use console::Term;
-use peeroxide::{discovery_key, spawn, JoinOpts, SwarmConfig};
+use peeroxide::{JoinOpts, SwarmConfig, discovery_key, spawn};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use multiplexer::run_multiplexer;
-use protocal::{client_handshake, host_handshake};
+use protocal::{Handshake, client_handshake, host_handshake};
 
 const VERSION_STR: &str = env!("CARGO_PKG_VERSION");
 
@@ -26,9 +27,21 @@ struct Options {
     #[argh(positional)]
     bridge_id: String,
 
+    /// protocol (TCP, UDP, or both) to use (default: TCP)
+    #[argh(positional)]
+    protocol: Option<String>,
+
     /// port to listen on (default: 8080)
     #[argh(option, short = 'p', default = "8080")]
     port: u16,
+
+    /// verbose logging (default: false)
+    #[argh(switch, short = 'v')]
+    verbose: bool,
+
+    /// debug logging (default: false)
+    #[argh(switch, short = 'd')]
+    debug: bool,
 }
 
 pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -36,9 +49,16 @@ pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let console = Term::stdout();
-    console.write_line(&format!("NAT bridge {VERSION_STR}"))?;
+    console.write_line(&format!("NAT bridge v{VERSION_STR}"))?;
 
     let opts: Options = argh::from_env();
+    let protocol = match Handshake::parse_protocol(opts.protocol.as_deref()) {
+        Ok(protocol) => protocol,
+        Err(message) => {
+            console.write_line(message)?;
+            return Ok(());
+        }
+    };
     let topic = discovery_key(opts.bridge_id.as_bytes());
 
     if opts.role != "host" && opts.role != "client" {
@@ -51,12 +71,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     handle.join(topic, JoinOpts::default()).await?;
     console.write_line(&format!(
-        "Joined as {} with bridge ID `{}` {} port {}",
+        "Joined as {} with bridge ID `{}` {} port {} on {}",
         opts.role,
         opts.bridge_id,
-        if opts.role == "host" { "exposing" } else { "listening on" },
-        opts.port
+        if opts.role == "host" {
+            "exposing"
+        } else {
+            "listening on"
+        },
+        opts.port,
+        if protocol.contains(Handshake::TCP) && protocol.contains(Handshake::UDP) {
+            "both TCP and UDP"
+        } else if protocol.contains(Handshake::TCP) {
+            "TCP"
+        } else {
+            "UDP"
+        }
     ))?;
+    if opts.role == "host" {
+        if protocol.contains(Handshake::TCP) {
+            console.write_line(&format!(
+                "Exposing local TCP service 127.0.0.1:{}",
+                opts.port
+            ))?;
+        }
+        if protocol.contains(Handshake::UDP) {
+            console.write_line(&format!(
+                "Exposing local UDP service 127.0.0.1:{}",
+                opts.port
+            ))?;
+        }
+    }
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut active_conns = JoinSet::new();
@@ -76,14 +121,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let task_console = console.clone();
                 let role = opts.role.clone();
                 let port = opts.port;
+                let protocol = protocol;
+                let verbose = opts.verbose;
+                let debug = opts.debug;
                 let mut task_shutdown = shutdown_rx.clone();
 
                 active_conns.spawn(async move {
-                    let _ = task_console.write_line(&format!(
-                        "Connected to peer: {:?} (initiator: {})",
-                        conn.remote_public_key(),
-                        conn.peer.stream.is_initiator()
-                    ));
+                    let peer_key = conn
+                        .remote_public_key()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>();
+                    if debug {
+                        let _ = task_console.write_line(&format!(
+                            "New connection from peer: {} (initiator: {})",
+                            peer_key,
+                            conn.peer.stream.is_initiator()
+                        ));
+                    } else if verbose {
+                        let _ = task_console.write_line(&format!(
+                            "New connection from peer: {}",
+                            peer_key
+                        ));
+                    }
 
                     tokio::select! {
                         _ = task_shutdown.changed() => {
@@ -91,9 +151,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         _ = async {
                             let handshake = if role == "client" {
-                                client_handshake(&task_console, &mut conn).await
+                                client_handshake(&task_console, &mut conn, protocol, debug).await
                             } else {
-                                host_handshake(&task_console, &mut conn).await
+                                host_handshake(&task_console, &mut conn, protocol, debug).await
                             };
 
                             match handshake {
@@ -104,6 +164,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         &role,
                                         port,
                                         remote_flags,
+                                        verbose,
+                                        debug,
                                     ).await {
                                         let _ = task_console.write_line(&format!("Multiplexer stopped: {error}"));
                                     }
