@@ -4,7 +4,7 @@
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
 [![Issues][issues-shield]][issues-url]
-[![Unlicense License][license-shield]][license-url]
+[![GPL-3.0 License][license-shield]][license-url]
 
 <!-- LOGO -->
 <br />
@@ -13,12 +13,12 @@
     <img src="https://raw.githubusercontent.com/Lawtro37/NAT-bridge/refs/heads/dev/icons/NAT-bridge-icon-8.png" alt="Logo" width="250" height="250">
   </a>
 
-  <h3 align="center">NAT-Bridge</h3>
+  <h3 align="center">NAT-Bridge (Rust)</h3>
 
   <p align="center">
-    Network through P2P with no port fowarding
+    Network through P2P with no port forwarding
     <br />
-    <a href="https://github.com/Lawtro37/NAT-bridge/releases/tag/v1.2.3"><strong>Latest Release »</strong></a>
+    <a href="https://github.com/Lawtro37/NAT-bridge"><strong>Project Repository »</strong></a>
     <br />
     <br />
     <a href="https://github.com/Lawtro37/NAT-bridge/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
@@ -27,9 +27,11 @@
   </p>
 </div>
 
-# READ THIS FOR IMPORTANT INFO ABOUT THIS BRANCH:
-**This is the rust development branch where development of a new rust version will take place**
-**Eventualy this branch will replace the main and dev branches once all features are re-implemented**
+# Rust development branch
+> [!WARNING]
+> **Experimental Version.** This Rust implementation is under active development and may contain bugs, incomplete features, or breaking changes. Use it for testing, not for critical services; only expose services to peers you trust.
+
+This branch contains the Rust implementation of NAT-Bridge. Its CLI and feature set differ from the legacy Node.js version documented in older branches.
 
 <!-- TABLE OF CONTENTS -->
 <details>
@@ -45,8 +47,8 @@
       <a href="#getting-started">Getting Started</a>
       <ul>
         <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#instructions-to-run">Instructions to Run</a></li>
-        <li><a href="#building-to-executable">Building to Executable</a></li>
+        <li><a href="#build-and-run">Build and run</a></li>
+        <li><a href="#build-a-release-executable">Build a release executable</a></li>
       </ul>
     </li>
     <li><a href="#usage">Usage</a></li>
@@ -62,14 +64,14 @@
 <!-- ABOUT -->
 ## About
 
-A sweet and simple single command Node.js CLI tool for tunneling TCP and UDP traffic over a peer-to-peer (P2P) network using Hyperswarm. NAT-bridge allows you to expose local services to remote clients, bypassing NAT/firewall restrictions (no need for port fowarding).
+A command-line tool for forwarding local TCP and UDP services over a peer-to-peer network. A host shares a local service under a bridge ID; a client using that ID listens locally and forwards connections or datagrams to the host. This can allow access across NAT without manually configuring port forwarding, depending on network conditions.
 
 Use Cases:
-* You want to play minecraft with your friend but dont want to pay for a dedicated server or port foward.
-* You Are working on a website and want testers to quickly be able to acsess it.
-* You only want to expose a port to specific computers for networking.
+* Share a game server with a friend.
+* Let a tester reach a local development service.
+* Access a service on another trusted device without configuring router port forwarding.
 
-NAT-bridge can be used for many things not descussed here.
+Both sides must use the same bridge ID and select at least one common transport. The host and client use the same port number: the host connects to its local service on that port, while the client listens on loopback at that port.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -78,8 +80,10 @@ NAT-bridge can be used for many things not descussed here.
 ### Built With
 
 
-* [![Node][Node.js]][Node-url]
-* [![Hyperswarm](https://img.shields.io/badge/Hyperswarm-yellow?style=for-the-badge)](https://github.com/hyperswarm)
+* [Rust](https://www.rust-lang.org/)
+* [Tokio](https://tokio.rs/)
+* [peeroxide](https://crates.io/crates/peeroxide)
+* [yamux](https://crates.io/crates/yamux)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -87,151 +91,101 @@ NAT-bridge can be used for many things not descussed here.
 <!-- GETTING STARTED -->
 ## Getting Started
 
-Hyperswarm is made with node.js and can be run as such. However, if you prefer, It can also be downloaded as a windows executable [here](https://github.com/Lawtro37/NAT-bridge/releases/) in which case it should just run out of the box.
-
 ### Prerequisites
-For this you will need the following:
-* node v24.0.0 or above
-  ```bash
-  winget install OpenJS.NodeJS
-  ```
-* npm
-  ```bash
-  npm install npm@latest -g
-  ```
+* Rust 1.85 or newer (the project uses the Rust 2024 edition)
+* Cargo, installed with Rust via [rustup](https://rustup.rs/)
 
-### Instructions to Run
-Follow these steps to run NAT-bridge
+### Build and run
+From the repository directory, run a host or client with Cargo:
 
-1. Clone the repo
-   ```bash
-   git clone https://github.com/Lawtro37/NAT-bridge.git
-   ```
-2. Install NPM packages
-   ```bash
-   npm install
-   ```
-3. Run this command
-   ```bash
-   node main.js
-   ```
-4. If you prefer you can run the launcher GUI via this command
-   ```bash
-   npm run launcher
-   ```
+```bash
+cargo run -- host <bridge-id> [tcp|udp|both] --port <port>
+cargo run -- client <bridge-id> [tcp|udp|both] --port <port>
+```
+
+For example, to share a TCP service listening on port `3000`, run this on the service machine:
+
+```bash
+cargo run -- host my-web-service tcp -p 3000
+```
+
+Then run this on the client machine:
+
+```bash
+cargo run -- client my-web-service tcp -p 3000
+```
+
+Connect to `127.0.0.1:3000` on the client machine. Use `udp` for UDP or `both` for both transports. If omitted, the protocol defaults to TCP. The host and client must use the same bridge ID, a common protocol, and the same port.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-### Building to Executable
-Follow these steps if you wish to build NAT-Bidge to an executable and ensure you have all dev dependencies installed.
+### Build a release executable
+Create an optimized executable with:
 
-#### Standalone EXE
 ```bash
-npm run build
+cargo build --release
 ```
 
-#### Launcher EXE
-```bash
-npm run build:launcher
-```
-Note that the launcher must be in the same or child directory as a `nat-bridge.exe` executable
-
-There are currently no built in scripts for building to an executable for any operating system other than windows, though it can be done manualy through `caxa` or `pkg` if you can get it to work.
+The executable is written under `target/release/` (`NAT-bridge.exe` on Windows). Build separately for each target platform unless you configure a Rust cross-compilation target.
 
 <!-- USAGE EXAMPLES -->
 ## Usage
-To connect a device to another they must have the same bridge id. The "host" machine exposes a specified port with `-e` or `--expose`. Any "client" machines can connect to the host over peer to peer if they have the same bridge id. The "client can specify a port on their machine with `-l` or `--listen` that the tunnel will listen on.
-
-Note that anyone with the same bridge id can connect to your device if you machine is operating as a "host", unless you specify a secret with `--secret`.
-Two hosts on the same bridge id can cause a variety of issues and may allow malicous hosts to trick "clients" inteded for your machine into to conneting to theirs.
-
-No encryption is provided by NAT-bridge, that is the responsibility of the protocal running over the bridge.
+The host forwards traffic to a service at `127.0.0.1:<port>`. The client listens at `127.0.0.1:<port>`. A bridge ID identifies a rendezvous group; do not treat it as an access-control secret. Only share it with peers you trust.
 
 ```bash
-node main.js <host|client> <bridge-id> [options]
-```
-or with a configuration
-```bash
-node main.js config <config-file>
+cargo run -- <host|client> <bridge-id> [tcp|udp|both] [options]
 ```
 ### Options
 
-| Option                        | Description                                 | Default   |
-|-------------------------------|---------------------------------------------|-----------|
-| `-e`, `--expose <port>`       | Port to expose on host                      | 8080      |
-| `-l`, `--listen <port>`       | Port to listen on client                    | 5000      |
-| `-p`, `--protocol <type>`     | Protocol to tunnel: `tcp`, `udp`, `both`    | tcp       |
-| `-w`, `--warnings`            | Show common disconnect warnings             |           |
-| `-v`, `--verbose`             | Enable verbose logging                      |           |
-| `-h`, `--help`                | Show help                                   |           |
-|       `--json`                | Structured JSON logs (disables spinner)     |           |
-|       `--secret <pass>`       | Enable mutual auth (HMAC challenge)         |           |
-|       `--status <port>`       | Start status server (JSON)                  |           |
-|       `--max-streams <n>`     | Limit concurrent streams                    | 256       |
-|       `--kbps <n>`            | Simple throttle per stream (0=unlimited)    | unlimited |
-|       `--tcp-retries <n>`     | TCP connect retry attempts                  | 5         |
-|       `--tcp-retry-delay <ms>`| Delay between retries (in miliseconds)      | 500ms     |
-|       `--no-tui`              | Disable the terminal UI                     |           |
-|       `--no-fancy-logs `      | Disable colored and formatted logs          |           |
-|       `--skip-update-check`   | Don't check for updates on startup          |           |
+| Argument/option | Description | Default |
+|---|---|---|
+| `<role>` | `host` exposes a service; `client` listens locally | Required |
+| `<bridge-id>` | Rendezvous ID shared by host and client | Required |
+| `[protocol]` | `tcp`, `udp`, or `both` | `tcp` |
+| `-p`, `--port <port>` | Host service and client listener port | `8080` |
+| `-v`, `--verbose` | Log transfer totals when streams close | Off |
+| `-d`, `--debug` | Log handshake, stream lifecycle, and per-datagram details | Off |
+| `--help` | Display CLI help | — |
 
 #### Examples
 
 ##### Web Server Access
 ```bash
 # Host: Share your local web server (localhost:3000) 
-nat-bridge host webserver --expose 3000 --protocol tcp --verbose
+cargo run -- host webserver tcp -p 3000 -v
 
-# Client: Access the remote web server on your local port 8080
-nat-bridge client webserver --listen 8080 --protocol tcp
-# Now visit http://localhost:8080 to access the remote server
+# Client: Access the remote web server on your local port 3000
+cargo run -- client webserver tcp -p 3000
+# Now visit http://localhost:3000 to access the remote server
 ```
 
-##### Game Server with Authentication
+##### Game Server (TCP and UDP)
 ```bash
-# Host: Expose Minecraft server with security
-nat-bridge host minecraft --expose 25565 --protocol both --secret "gamenight2024"
+# Host: Expose a Minecraft service using TCP and UDP
+cargo run -- host minecraft both -p 25565
 
 # Client: Connect to the game server
-nat-bridge client minecraft --listen 25565 --protocol tcp --secret "gamenight2024"
+cargo run -- client minecraft both -p 25565
 # Connect your Minecraft client to localhost:25565
 ```
 
 ##### Database Tunneling
 ```bash
-# Host: Expose PostgreSQL database with monitoring
-nat-bridge host database --expose 5432 --protocol tcp --status 9999 --max-streams 5
+# Host: Share PostgreSQL on port 5432
+cargo run -- host database tcp -p 5432
 
 # Client: Connect to database through tunnel
-nat-bridge client database --listen 5432 --protocol tcp
+cargo run -- client database tcp -p 5432
 # Connect your database client to localhost:5432
-# Check connection status at http://localhost:9999/status
 ```
 
 ##### Home Media Server
 ```bash
-# Host: Share Plex/Jellyfin server with bandwidth limiting
-nat-bridge host mediaserver --expose 32400 --protocol tcp --kbps 5000
+# Host: Share Plex/Jellyfin server on port 32400
+cargo run -- host mediaserver tcp -p 32400
 
 # Client: Access media server remotely
-nat-bridge client mediaserver --listen 32400 --protocol tcp
-```
-
-##### Configuration File Example
-```bash
-# Create config.json:
-{
-  "mode": "host",
-  "bridgeId": "myservice",
-  "exposedPort": 8080,
-  "protocol": "tcp",
-  "secret": "mysecret123",
-  "verbose": true,
-  "maxStreams": 10
-}
-
-# Use the config file:
-nat-bridge config ./config.json
+cargo run -- client mediaserver tcp -p 32400
 ```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -239,17 +193,10 @@ nat-bridge config ./config.json
 <!-- ROADMAP -->
 ## Roadmap
 
-- [x] Add a GUI Launcher
-    - [X] Use the systems default webview instead of elecron
-- [x] Add a terminal UI
-- [ ] Refactor so everything isnt in one file
-- [ ] Add more visuals to the TUI
-    - [ ] Upload and download visual graph
-- [ ] Fix that bug where streams refuse to die when exiting for some reason
-- [ ] Rework the handshake protocal
-    - [ ] Rework the handshake protocal
-    - [ ] Add Legacy Support
-- [ ] Port to rust
+- [x] Port the core TCP/UDP tunnel to Rust
+- [x] Split CLI, handshake, multiplexer, and tunnel handling into modules
+- [ ] Improve graceful shutdown and disconnect handling
+- [ ] Add end-to-end integration tests for TCP and UDP forwarding
 
 See the [open issues](https://github.com/Lawtro37/NAT-bridge/issues) for a full list of proposed features (and known issues).
 
@@ -302,7 +249,5 @@ Distributed under the **GPL-3.0** License. See the [`LICENSE`](https://github.co
 [issues-shield]: https://img.shields.io/github/issues/Lawtro37/NAT-bridge.svg?style=for-the-badge
 [issues-url]: https://github.com/Lawtro37/NAT-bridge/issues
 [license-shield]: https://img.shields.io/github/license/Lawtro37/NAT-bridge.svg?style=for-the-badge
-[license-url]: https://github.com/Lawtro37/NAT-bridge/blob/master/LICENSE.txt
+[license-url]: https://github.com/Lawtro37/NAT-bridge/blob/main/LICENSE
 [linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=for-the-badge&logo=linkedin&colorB=555
-[Node.js]: https://img.shields.io/badge/node.js-339933?style=for-the-badge&logo=Node.js&logoColor=white
-[Node-url]: https://nodejs.org/
