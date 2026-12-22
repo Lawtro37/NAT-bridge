@@ -18,7 +18,7 @@
   <p align="center">
     Network through P2P with no port forwarding
     <br />
-    <a href="https://github.com/Lawtro37/NAT-bridge"><strong>Project Repository »</strong></a>
+    <a href="https://github.com/Lawtro37/NAT-bridge/releases/tag/v0.1.0-rust"><strong>Download Executable »</strong></a>
     <br />
     <br />
     <a href="https://github.com/Lawtro37/NAT-bridge/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
